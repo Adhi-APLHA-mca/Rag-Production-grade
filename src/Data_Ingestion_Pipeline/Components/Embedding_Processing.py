@@ -11,7 +11,7 @@ class Embeddingconfig:
     embedding_model:str = "sentence-transformers/all-MiniLM-L6-v2"
 
 class Embedding:
-    def __init__(self,config: Embeddingconfig):
+    def __init__(self,config: Embeddingconfig = None):
         try:
             self.config = config or Embeddingconfig()
 
@@ -41,12 +41,12 @@ class Embedding:
                 }
 
         except Exception as e:
-            raise custom_exception
-        
+            raise custom_exception(e,sys)
+
 if __name__ == "__main__":
     connector = PdfConnector(folder_path="Raw_data")
     chunker = LayerProcessing()
     embedder = Embedding()
 
     for item in embedder.run(chunker, connector):
-        print(f"chunk_id {item['metadata']['chunk_id']} -> embedding size: {len(item['embedding'])}")
+        print(f"chunk_id {item['metadata']['chunk_id']} -> embedding size: {len(item['embeddings'])}")
