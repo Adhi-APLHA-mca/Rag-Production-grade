@@ -13,6 +13,8 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.datamodel.base_models import InputFormat
 from src.exception import custom_exception
+from pypdf import PdfReader
+import gc
 
 
 #file metadata holder
@@ -45,7 +47,7 @@ class PdfConnector:
 
         pipeline_options = PdfPipelineOptions()
         pipeline_options.do_ocr = False
-        pipeline_options.do_table_structure = True
+        pipeline_options.do_table_structure = False
 
         self.converter = DocumentConverter(
             format_options={
@@ -54,6 +56,10 @@ class PdfConnector:
         )
 
         self.processed_file = self.load_checkpoint()
+
+    def get_page_count(self,file_path):
+        reader = PdfReader(str(file_path))
+        return len(reader.pages)
 
     def load_checkpoint(self):
         try:
@@ -95,6 +101,35 @@ class PdfConnector:
             raise custom_exception(e,sys)
 
 
+    def pdf_parser_batched(self, file_path, batch_size=20):
+        """
+        Bade PDFs ko chhote page-batches mein process karta hai,
+        taaki poori PDF ek saath memory mein na aaye
+        """
+        total_pages = self.get_page_count(file_path)
+        all_markdown = []
+
+        for start_page in range(1, total_pages + 1, batch_size):
+            end_page = min(start_page + batch_size - 1, total_pages)
+            print(f"  processing pages {start_page}-{end_page} of {total_pages}")
+
+            try:
+                result = self.converter.convert(
+                    str(file_path),
+                    page_range=(start_page, end_page)
+                )
+                all_markdown.append(result.document.export_to_markdown())
+
+                # ✅ memory clear karo har batch ke baad
+                del result
+                gc.collect()
+
+            except Exception as e:
+                print(f"  ⚠️ batch {start_page}-{end_page} failed, skipping: {e}")
+                continue   # ek batch fail ho bhi jaye, poora process nahi rukega
+
+        return "\n\n".join(all_markdown)
+
     def pdf_parser(self, file_path):
         try:
             """
@@ -128,7 +163,7 @@ class PdfConnector:
             """
             for pdf_path in self.pdf_yield():
                 print(f"processing:{pdf_path.name}")
-                self.pdf_parser(pdf_path)
+                self.pdf_parser_batched(pdf_path)
         
         except Exception as e:
             raise custom_exception(e,sys)

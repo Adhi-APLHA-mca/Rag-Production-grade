@@ -50,3 +50,13 @@ if __name__ == "__main__":
 
     for item in embedder.run(chunker, connector):
         print(f"chunk_id {item['metadata']['chunk_id']} -> embedding size: {len(item['embeddings'])}")
+
+
+
+#file process(psuedo code)
+#first class -> dataclass(config)
+#second class -> main code
+#1def -> __init__ as config
+#2def -> embeded text -> vector
+#3def -> run the process
+

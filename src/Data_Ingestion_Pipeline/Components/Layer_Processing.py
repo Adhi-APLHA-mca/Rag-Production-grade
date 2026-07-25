@@ -25,6 +25,11 @@ class LayerProcessing:
                 strip_headers=False
             )
 
+            self.size_splitter = RecursiveCharacterTextSplitter(
+                chunk_size=3000,
+                chunk_overlap=200,
+            )
+
         except Exception as e:
             raise custom_exception(e,sys)
         
@@ -59,21 +64,28 @@ class LayerProcessing:
 
             header_chunk = self.header_splitter.split_text(content)
 
+            idx = 0
             for idx, header_chunk in enumerate(header_chunk):
                 topic_name, section_name = self.get_topic_section(header_chunk.metadata)
                 
-                chunk_record = {
-                    "chunk_text":header_chunk.page_content,
-                    "metadata":{
-                        "document": document_name,
-                        "section": section_name,
-                        "source": source_name,
-                        "topic": topic_name,
-                        "chunk_id": idx
-                    }
-                }
+                if len(header_chunk.page_content) > 3000:
+                    sub_pieces = self.size_splitter.split_text(header_chunk.page_content)
+                else:
+                    sub_pieces = [header_chunk.page_content]
 
-                yield chunk_record
+                for piece in sub_pieces:
+                    chunk_record = {
+                        "chunk_text": piece,
+                        "metadata": {
+                            "document": document_name,
+                            "section": section_name,
+                            "source": source_name,
+                            "topic": topic_name,
+                            "chunk_id": idx
+                        }
+                    }
+                    idx += 1
+                    yield chunk_record
 
         except Exception as e:
             raise custom_exception(e,sys)
