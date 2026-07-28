@@ -2,10 +2,14 @@ import os
 import sys
 from dataclasses import dataclass
 from pydantic import BaseModel, Field
+from typing import TypedDict, Optional
 from typing import Literal
 from langchain_groq import ChatGroq
+from langgraph.graph import StateGraph, END
 from Rag_Architecture.retrival.retrival import retrival
 
+class RewriteQuery(BaseModel):
+    llm_query:str
 
 class agentdecision(BaseModel):
     llm_query: str = Field(
@@ -15,29 +19,103 @@ class agentdecision(BaseModel):
         description="Whether to rewrite the query or generate the answer."
     )
 
+class Ragstate(TypedDict):
+    user_query: str          
+    current_query: str       
+    retrieved_chunk: Optional[str]
+    grade: Optional[str]
+    rewrite_count: int
+    answer: Optional[str]
+
+
+MAX_REWRITES = 2
+
+
 class agents:
     def __init__(self):
-        self.model = ChatGroq(model = "llama-3.3-70b-versatile")
+        self.model = ChatGroq(model="llama-3.3-70b-versatile")
         self.retrival = retrival()
         self.evaluator = self.model.with_structured_output(agentdecision)
+        self.rewritequery = self.model.with_structured_output(RewriteQuery)
+        self.graph = self._build_graph()
 
-    def query_decision(self,user_query):
-        result = self.retrival.retrival_search(query=user_query)
-        top_match = result[0]
-        chunk_text = top_match.metadata["text"]
-        msg = self.evaluator.invoke(f"does the chunk retrived: {chunk_text} answer the following user question {user_query}")
-        return msg.grade
+    def retrive_node(self,state:Ragstate) -> Ragstate:
+        result = self.retrival.retrival_search(query=state["current_query"])
+        chunk_text = result[0].metadata["text"] if result else ""
+        return {"retrieved_chunk":chunk_text}
 
+    def grade_node(self,state:Ragstate)->Ragstate:
+        if not state["retrieved_chunk"]:
+            return{"grade":"rewrite"}
+        msg = self.evaluator.invoke(
+            f"Chunk retrieved: {state['retrieved_chunk']}. "
+            f"Does it answer the following user question: {state['user_query']}? "
+            f"Set grade='generate' if yes, grade='rewrite' if no."
+        )
 
+        return {"grade":msg.grade}
 
-    def decision_agent_a(self,user_query):
-        """decision node decide wether the chunks retrived are relevent with respect to question or not and decide wether to generate or rewrite the user question"""
-        result = self.retrival.retrival_search(query=user_query)
-        top_match = result[0]
-        return top_match
+    def rewrite_node(self,state: Ragstate) -> Ragstate:
+        prompt = (
+            "You are an expert at rewriting user questions for retrieval-augmented search. "
+            "Rewrite the query so it is clearer, more specific, and more likely to retrieve "
+            "the most relevant information from a document store. Preserve the user's intent, "
+            "remove ambiguity, and use concise, keyword-rich wording. "
+            f"Original user query: {state['user_query']}. "
+            f"Previous attempt: {state['current_query']}"
+        )
+        result = self.rewritequery.invoke(prompt)
+        return {
+            "current_query":result.llm_query,
+            "rewrite_count":state["rewrite_count"] + 1,
+        }
+    
+    def generate_node(self, state: Ragstate) -> Ragstate:
+        response = self.model.invoke(
+            f"You are a helpful assistant. Using ONLY the context below, respond to the user's request. "
+            f"If the request is a topic rather than a question, explain that topic based on the context. "
+            f"Do not ask the user for clarification — just answer directly from the context.\n\n"
+            f"Context:\n{state['retrieved_chunk']}\n\n"
+            f"User request: {state['user_query']}"
+        )
+        return {"answer": response.content}
 
+    def route_after_grade(self, state: Ragstate) -> str:
+        if state["grade"] == "generate":
+            return "generate"
+        if state["rewrite_count"] >= MAX_REWRITES:
+            return "generate"
+        return "rewrite"
+
+    def _build_graph(self):
+        g = StateGraph(Ragstate)
+        g.add_node("retrieve", self.retrive_node)
+        g.add_node("grade", self.grade_node)
+        g.add_node("rewrite", self.rewrite_node)
+        g.add_node("generate", self.generate_node)
+
+        g.set_entry_point("retrieve")
+        g.add_edge("retrieve", "grade")
+        g.add_conditional_edges(
+            "grade", self.route_after_grade, {"rewrite": "rewrite", "generate": "generate"}
+        )
+        g.add_edge("rewrite", "retrieve")
+        g.add_edge("generate", END)
+        return g.compile()
+
+    def run(self, user_query: str) -> str:
+        initial_state: Ragstate = {
+            "user_query": user_query,
+            "current_query": user_query,
+            "retrieved_chunk": None,
+            "grade": None,
+            "rewrite_count": 0,
+            "answer": None,
+        }
+        final_state = self.graph.invoke(initial_state)
+        return final_state["answer"]
 
 if __name__ == "__main__":
     agent = agents()
-    bur = agent.query_decision(user_query="Signals at Station Stops. ")
+    bur = agent.run(user_query="what is deadlock processing ")
     print(bur)
