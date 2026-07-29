@@ -8,7 +8,7 @@ from src.Data_Ingestion_Pipeline.Components.Layer_Processing import LayerProcess
 
 @dataclass
 class Embeddingconfig:
-    embedding_model:str = "sentence-transformers/all-MiniLM-L6-v2"
+    embedding_model:str = "BAAI/bge-base-en-v1.5"
 
 class Embedding:
     def __init__(self,config: Embeddingconfig = None):

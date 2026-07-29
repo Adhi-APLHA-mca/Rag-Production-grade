@@ -13,7 +13,7 @@ load_dotenv()
 @dataclass
 class PineconeConfig:
     index_name:str = "rag-project-index"
-    dimension:int = 384
+    dimension:int = 768
     metric:str = "cosine"
     cloud:str = "aws"
     region:str = "us-east-1"
