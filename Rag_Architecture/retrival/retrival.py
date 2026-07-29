@@ -52,13 +52,3 @@ class retrival:
         )
 
         return filtered_matches[:self.config.final_top_k]
-       
-    # for i, result in enumerate(result, start=1):
-    #     print("=" * 80)
-    #     print(f"Rank      : {i}")
-    #     print(f"Score     : {result.score:.4f}")
-    #     print(f"Document  : {result.metadata.get('document')}")
-    #     print(f"Section   : {result.metadata.get('section')}")
-    #     print(f"Topic     : {result.metadata.get('topic')}")
-    #     print(f"Text      :\n{result.metadata.get('text')}")
-    #     print("=" * 80)
